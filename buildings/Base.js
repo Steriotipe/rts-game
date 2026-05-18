@@ -1,19 +1,17 @@
-export default class Base {
+import Building from './Building.js';
+import { BUILDING_CONFIG } from '../core/Constants.js';
 
-    constructor(scene, x, y, color = 0x4444ff) {
+export default class Base extends Building {
 
-        this.scene = scene;
-
-        this.hp = 500;
+    constructor(scene, x, y, color) {
+        const config = BUILDING_CONFIG.base;
+        super(scene, x, y, config);
 
         this.sprite = scene.add.rectangle(
-            x,
-            y,
-            120,
-            120,
-            color
+            x, y,
+            config.width, config.height,
+            color || config.color
         );
-
     }
 
 }
