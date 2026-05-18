@@ -1,178 +1,132 @@
-export default class Unit {
+import BaseEntity from '../entities/BaseEntity.js';
+import StateMachine from '../core/StateMachine.js';
+import IdleState from '../states/unit/IdleState.js';
+import MoveState from '../states/unit/MoveState.js';
+import AttackState from '../states/unit/AttackState.js';
+import HarvestState from '../states/unit/HarvestState.js';
+import DeadState from '../states/unit/DeadState.js';
 
-    constructor(
-        scene,
-        x,
-        y,
-        color = 0x00ff00,
-        type = 'soldier'
-    ) {
+export default class Unit extends BaseEntity {
 
-        this.scene = scene;
+    constructor(scene, x, y, config) {
+        super(scene);
 
-        this.type = type;
-
-        this.hp = 100;
-        this.damage = 10;
+        this.type = config.type || 'soldier';
+        this.speed = config.speed;
+        this.hp = config.hp;
+        this.maxHp = config.hp;
+        this.damage = config.damage;
+        this.attackRange = config.attackRange;
+        this.attackCooldown = config.attackCooldown;
+        this.harvestRange = config.harvestRange || 0;
+        this.harvestCooldown = config.harvestCooldown || 0;
+        this.harvestAmount = config.harvestAmount || 0;
 
         this.selected = false;
-
-        this.target = null;
-
         this.moveTarget = null;
+        this.attackTarget = null;
+        this.harvestTarget = null;
 
-        // Скорость движения зависит от типа
-        if (type === 'worker') {
-            this.speed = 2.5; // Рабочие медленнее
-        } else {
-            this.speed = 4; // Солдаты быстрее
-        }
+        this.sprite = scene.add.circle(x, y, config.radius, config.color);
 
-        this.sprite = scene.add.circle(x, y, 16, color);
-
-        this.selectionRing = scene.add.circle(x, y, 22);
-
+        this.selectionRing = scene.add.circle(
+            x, y, config.selectionRadius
+        );
         this.selectionRing.setStrokeStyle(2, 0xffff00);
-
         this.selectionRing.visible = false;
 
-        // HP text
-        this.hpText = scene.add.text(
-            x - 10,
-            y - 40,
-            this.hp,
-            {
-                fontSize: '14px',
-                color: '#ffffff'
-            }
-        );
+        this.hpText = scene.add.text(x - 10, y - 40, this.hp, {
+            fontSize: '14px',
+            color: '#ffffff',
+        });
 
+        this.fsm = new StateMachine(this);
+        this.fsm
+            .add('idle', new IdleState())
+            .add('move', new MoveState())
+            .add('attack', new AttackState())
+            .add('harvest', new HarvestState())
+            .add('dead', new DeadState());
+        this.fsm.set('idle');
     }
 
-    update() {
+    update(delta) {
+        if (this.dead) return;
 
-        this.selectionRing.x = this.sprite.x;
-        this.selectionRing.y = this.sprite.y;
+        this.fsm.update(delta);
+        this.updateVisuals();
+    }
 
-        this.hpText.x = this.sprite.x - 10;
-        this.hpText.y = this.sprite.y - 40;
-
+    updateVisuals() {
+        this.selectionRing.x = this.x;
+        this.selectionRing.y = this.y;
+        this.hpText.x = this.x - 10;
+        this.hpText.y = this.y - 40;
         this.hpText.setText(this.hp);
-
-        // Движение к целевой точке
-        if (this.moveTarget) {
-
-            const dx = this.moveTarget.x - this.sprite.x;
-            const dy = this.moveTarget.y - this.sprite.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-
-            if (dist < 10) {
-                // Достигли целевой точки
-                this.moveTarget = null;
-            } else {
-                // Движемся к целевой точке
-                const angle = Math.atan2(dy, dx);
-                this.sprite.x += Math.cos(angle) * this.speed;
-                this.sprite.y += Math.sin(angle) * this.speed;
-            }
-
-        }
-
-        // Атака
-        if (this.target && this.target.dead) {
-            this.target = null;
-        }
-
-        if (this.target) {
-
-            const dist = Phaser.Math.Distance.Between(
-                this.sprite.x,
-                this.sprite.y,
-                this.target.sprite.x,
-                this.target.sprite.y
-            );
-
-            if (dist < 80) {
-
-                this.attack(this.target);
-
-            } else {
-
-                // Движемся к врагу
-                this.moveTo(
-                    this.target.sprite.x,
-                    this.target.sprite.y
-                );
-
-            }
-
-        }
-
     }
 
-    attack(target) {
+    moveToward(tx, ty, delta) {
+        const dx = tx - this.x;
+        const dy = ty - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
 
-        if (!target.lastHitTime) {
-            target.lastHitTime = 0;
-        }
+        if (dist < 5) return true;
 
-        const now = this.scene.time.now;
+        const angle = Math.atan2(dy, dx);
+        const step = this.speed * delta / 1000;
 
-        if (now - target.lastHitTime > 700) {
+        this.x += Math.cos(angle) * step;
+        this.y += Math.sin(angle) * step;
 
-            target.hp -= this.damage;
-
-            target.lastHitTime = now;
-
-            if (target.hp <= 0) {
-                target.destroy();
-            }
-
-        }
-
+        return false;
     }
 
-    moveTo(x, y) {
-
+    commandMove(x, y) {
         this.moveTarget = { x, y };
+        this.attackTarget = null;
+        this.harvestTarget = null;
+        this.fsm.set('move');
+    }
 
+    commandAttack(target) {
+        this.attackTarget = target;
+        this.moveTarget = null;
+        this.harvestTarget = null;
+        this.fsm.set('attack');
+    }
+
+    commandHarvest(resource) {
+        if (this.type !== 'worker') return;
+
+        this.harvestTarget = resource;
+        this.attackTarget = null;
+        this.moveTarget = null;
+        this.fsm.set('harvest');
     }
 
     setSelected(value) {
-
         this.selected = value;
-
         this.selectionRing.visible = value;
-
     }
 
-    contains(x, y) {
+    takeDamage(amount) {
+        if (this.dead) return;
 
-        return Phaser.Math.Distance.Between(
-            x,
-            y,
-            this.sprite.x,
-            this.sprite.y
-        ) < 20;
+        this.hp -= amount;
 
+        if (this.hp <= 0) {
+            this.hp = 0;
+            this.fsm.set('dead');
+        }
     }
 
     destroy() {
-
-        this.sprite.destroy();
-        this.selectionRing.destroy();
-        this.hpText.destroy();
-
+        if (this.dead) return;
         this.dead = true;
 
-    }
-
-    harvest(resource) {
-
-        if (this.type !== 'worker') return;
-
-        this.target = resource;
-
+        if (this.sprite) this.sprite.destroy();
+        if (this.selectionRing) this.selectionRing.destroy();
+        if (this.hpText) this.hpText.destroy();
     }
 
 }

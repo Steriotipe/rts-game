@@ -1,56 +1,50 @@
-export default class Turret {
+import Building from './Building.js';
+import { BUILDING_CONFIG } from '../core/Constants.js';
+
+export default class Turret extends Building {
 
     constructor(scene, x, y) {
+        const config = BUILDING_CONFIG.turret;
+        super(scene, x, y, config);
 
-        this.scene = scene;
-
-        this.damage = 15;
-
-        this.range = 250;
-
+        this.damage = config.damage;
+        this.range = config.range;
+        this.fireRate = config.fireRate;
         this.lastShot = 0;
 
         this.sprite = scene.add.circle(
-            x,
-            y,
-            30,
-            0x999999
+            x, y,
+            config.radius, config.color
         );
-
     }
 
     update(enemies) {
+        if (this.dead) return;
 
         const now = this.scene.time.now;
+        if (now - this.lastShot < this.fireRate) return;
 
-        enemies.forEach(enemy => {
+        let closest = null;
+        let closestDist = Infinity;
 
-            if (enemy.dead) return;
+        for (const enemy of enemies) {
+            if (enemy.dead) continue;
 
             const dist = Phaser.Math.Distance.Between(
-                this.sprite.x,
-                this.sprite.y,
-                enemy.sprite.x,
-                enemy.sprite.y
+                this.sprite.x, this.sprite.y,
+                enemy.x, enemy.y
             );
 
-            if (
-                dist < this.range &&
-                now - this.lastShot > 800
-            ) {
-
-                enemy.hp -= this.damage;
-
-                this.lastShot = now;
-
-                if (enemy.hp <= 0) {
-                    enemy.destroy();
-                }
-
+            if (dist < this.range && dist < closestDist) {
+                closest = enemy;
+                closestDist = dist;
             }
+        }
 
-        });
-
+        if (closest) {
+            closest.takeDamage(this.damage);
+            this.lastShot = now;
+        }
     }
 
 }
